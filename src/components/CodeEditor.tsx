@@ -1,4 +1,4 @@
-import React, { useMemo, useRef } from 'react';
+import React, { useLayoutEffect, useMemo, useRef } from 'react';
 import Prism from 'prismjs';
 import 'prismjs/components/prism-clike';
 import 'prismjs/components/prism-c';
@@ -19,6 +19,14 @@ import {
   Trash2,
   Wrench,
 } from 'lucide-react';
+import {
+  computeClosingBraceOutdent,
+  computeEnterIndent,
+  computeSmartBackspace,
+  computeTabIndent,
+  getIndentSize,
+  type EditResult,
+} from '../shared/indentation.ts';
 import { SUPPORTED_LANGUAGES, type SupportedLanguage } from '../shared/types.ts';
 
 interface CodeEditorProps {
@@ -68,7 +76,11 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const preRef = useRef<HTMLPreElement>(null);
   const gutterRef = useRef<HTMLDivElement>(null);
+  const pendingSelectionRef = useRef<{ start: number; end: number } | null>(null);
   const [copied, setCopied] = React.useState(false);
+
+  const indentSize = useMemo(() => getIndentSize(language), [language]);
+  const tabClass = indentSize === 4 ? 'code-tab-4' : 'code-tab-2';
 
   const lines = useMemo(() => {
     const split = code.split('\n');
@@ -83,6 +95,24 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
     return Prism.highlight(safeCode, grammar, prismKey);
   }, [code, language]);
 
+  useLayoutEffect(() => {
+    const pending = pendingSelectionRef.current;
+    if (pending && textareaRef.current) {
+      pendingSelectionRef.current = null;
+      textareaRef.current.selectionStart = pending.start;
+      textareaRef.current.selectionEnd = pending.end;
+      handleScroll();
+    }
+  });
+
+  const applyEdit = (result: EditResult) => {
+    pendingSelectionRef.current = {
+      start: result.selectionStart,
+      end: result.selectionEnd,
+    };
+    onCodeChange(result.code);
+  };
+
   const handleScroll = () => {
     if (!textareaRef.current) return;
     const { scrollTop, scrollLeft } = textareaRef.current;
@@ -96,20 +126,39 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.nativeEvent.isComposing) return;
+
+    const target = e.currentTarget;
+    const start = target.selectionStart;
+    const end = target.selectionEnd;
+
     if (e.key === 'Tab') {
       e.preventDefault();
-      const target = e.currentTarget;
-      const start = target.selectionStart;
-      const end = target.selectionEnd;
-      const indent = language === 'Python' ? '    ' : '  ';
-      const updated = code.slice(0, start) + indent + code.slice(end);
-      onCodeChange(updated);
-      requestAnimationFrame(() => {
-        if (textareaRef.current) {
-          textareaRef.current.selectionStart = start + indent.length;
-          textareaRef.current.selectionEnd = start + indent.length;
-        }
-      });
+      applyEdit(computeTabIndent(code, start, end, indentSize, e.shiftKey));
+      return;
+    }
+
+    if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      e.preventDefault();
+      applyEdit(computeEnterIndent(code, start, end, language));
+      return;
+    }
+
+    if (e.key === 'Backspace' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      const dedented = computeSmartBackspace(code, start, end, indentSize);
+      if (dedented) {
+        e.preventDefault();
+        applyEdit(dedented);
+      }
+      return;
+    }
+
+    if (e.key === '}' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      const outdented = computeClosingBraceOutdent(code, start, end, language, e.key);
+      if (outdented) {
+        e.preventDefault();
+        applyEdit(outdented);
+      }
     }
   };
 
@@ -253,7 +302,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
           <pre
             ref={preRef}
             aria-hidden="true"
-            className="code-highlight-layer pointer-events-none absolute inset-0 m-0 overflow-hidden whitespace-pre p-4 font-mono text-[13px] leading-6"
+            className={`code-highlight-layer ${tabClass} pointer-events-none absolute inset-0 m-0 box-border overflow-hidden whitespace-pre p-4 font-mono text-[13px] leading-6`}
           >
             <code dangerouslySetInnerHTML={{ __html: highlightedHtml }} />
           </pre>
@@ -265,12 +314,13 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
             onChange={(e) => onCodeChange(e.target.value)}
             onScroll={handleScroll}
             onKeyDown={handleKeyDown}
+            wrap="off"
             spellCheck={false}
             autoCapitalize="off"
             autoComplete="off"
             autoCorrect="off"
             placeholder={`Paste or type your ${language} code here...`}
-            className="code-editor-input relative z-10 h-full w-full resize-none overflow-auto bg-transparent p-4 font-mono text-[13px] leading-6 text-transparent caret-violet-400 placeholder:text-slate-600 focus:outline-none selection:bg-violet-500/35"
+            className={`code-editor-input ${tabClass} relative z-10 box-border h-full w-full resize-none overflow-auto whitespace-pre bg-transparent p-4 font-mono text-[13px] leading-6 text-transparent caret-violet-400 placeholder:text-slate-600 focus:outline-none selection:bg-violet-500/35`}
           />
         </div>
       </div>

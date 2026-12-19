@@ -131,6 +131,30 @@
 
 /* Violet & lavender code syntax highlighting inside FIXORA dark editor */
 .code-highlight-layer,
+.code-highlight-layer code,
+.code-editor-input {
+  font-family: var(--font-mono);
+  font-variant-ligatures: none;
+  font-feature-settings: normal;
+  letter-spacing: 0;
+  word-spacing: 0;
+  white-space: pre;
+  overflow-wrap: normal;
+}
+
+.code-tab-2,
+.code-tab-2 code {
+  tab-size: 2;
+  -moz-tab-size: 2;
+}
+
+.code-tab-4,
+.code-tab-4 code {
+  tab-size: 4;
+  -moz-tab-size: 4;
+}
+
+.code-highlight-layer,
 .code-highlight-layer code {
   color: #e2e8f0;
   background: transparent;
