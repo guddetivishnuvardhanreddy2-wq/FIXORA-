@@ -1,4 +1,4 @@
-# CodeBuddy — Your AI Coding Bestie
+# FIXORA— Your AI Coding Bestie
 
 Beginner-friendly AI code explainer, error debugger, code improver, concept tutor, and conversational coding mentor powered by the Google Gemini Interactions API.
 
