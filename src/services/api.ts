@@ -3,18 +3,19 @@ import type {
   CodeAnalysisResult,
   ConceptTutorResult,
   DebugAnalysisResult,
+  ExecuteCodeResult,
+  ExecutionTraceResult,
   FixCodeResult,
   FixMode,
+  LanguageRuntimeInfo,
+  OptimizeCodeResult,
+  OutputCompareResult,
   SupportedLanguage,
+  TestCaseInput,
+  TestCaseRunResult,
 } from '../shared/types.ts';
 
-async function postJson<T>(url: string, payload: unknown): Promise<T> {
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-
+async function parseApiResponse<T>(response: Response): Promise<T> {
   const contentType = response.headers.get('content-type') ?? '';
   const data = contentType.includes('application/json')
     ? await response.json()
@@ -29,6 +30,22 @@ async function postJson<T>(url: string, payload: unknown): Promise<T> {
   }
 
   return data as T;
+}
+
+async function postJson<T>(url: string, payload: unknown): Promise<T> {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseApiResponse<T>(response);
+}
+
+export async function fetchLanguageRuntimes(refresh = false): Promise<LanguageRuntimeInfo[]> {
+  const url = refresh ? '/api/runtimes?refresh=1' : '/api/runtimes';
+  const response = await fetch(url);
+  const data = await parseApiResponse<{ runtimes: LanguageRuntimeInfo[] }>(response);
+  return Array.isArray(data.runtimes) ? data.runtimes : [];
 }
 
 export function requestExplainCode(
@@ -51,6 +68,58 @@ export function requestFixCode(
   mode: FixMode
 ): Promise<FixCodeResult> {
   return postJson<FixCodeResult>('/api/fix', { code, language, mode });
+}
+
+export function requestOptimizeCode(
+  code: string,
+  language: SupportedLanguage
+): Promise<OptimizeCodeResult> {
+  return postJson<OptimizeCodeResult>('/api/optimize', { code, language });
+}
+
+export function requestVisualizeCode(
+  code: string,
+  language: SupportedLanguage
+): Promise<ExecutionTraceResult> {
+  return postJson<ExecutionTraceResult>('/api/visualize', { code, language });
+}
+
+export function requestExecuteCode(
+  code: string,
+  language: SupportedLanguage,
+  stdin = ''
+): Promise<ExecuteCodeResult> {
+  return postJson<ExecuteCodeResult>('/api/execute', { code, language, stdin });
+}
+
+export function requestCompareOutput(
+  code: string,
+  language: SupportedLanguage,
+  stdin: string,
+  expectedOutput: string,
+  options: { trimWhitespace: boolean; caseInsensitive: boolean }
+): Promise<OutputCompareResult> {
+  return postJson<OutputCompareResult>('/api/compare', {
+    code,
+    language,
+    stdin,
+    expectedOutput,
+    ...options,
+  });
+}
+
+export function requestRunTestCases(
+  code: string,
+  language: SupportedLanguage,
+  testCases: TestCaseInput[],
+  options: { trimWhitespace: boolean; caseInsensitive: boolean }
+): Promise<TestCaseRunResult> {
+  return postJson<TestCaseRunResult>('/api/testcases', {
+    code,
+    language,
+    testCases,
+    ...options,
+  });
 }
 
 export function requestConceptExplanation(

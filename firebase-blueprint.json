@@ -11,7 +11,7 @@
         },
         "displayName": {
           "type": "string",
-          "description": "Display name shown in the CodeBuddy workspace."
+          "description": "Display name shown in the FIXORA workspace."
         },
         "photoURL": {
           "type": "string",
@@ -102,7 +102,7 @@
         },
         "overview": {
           "type": "string",
-          "description": "Plain-English program overview returned by CodeBuddy."
+          "description": "Plain-English program overview returned by FIXORA."
         },
         "expectedOutput": {
           "type": "string",
@@ -198,7 +198,7 @@
     },
     "/curated_samples/{sampleId}": {
       "schema": { "$ref": "#/entities/CuratedSample" },
-      "description": "Starter programs curated by administrators for all CodeBuddy learners."
+      "description": "Starter programs curated by administrators for all FIXORA learners."
     }
   }
 }

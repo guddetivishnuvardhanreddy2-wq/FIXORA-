@@ -8,11 +8,14 @@ import {
   getIndentSize,
 } from './indentation.ts';
 
-test('getIndentSize returns 4 for Python/Java/C/C++ and 2 for web languages', () => {
+test('getIndentSize returns 4 for Python/Java/C/C++/PHP/Go/Rust and 2 for web languages', () => {
   assert.equal(getIndentSize('Python'), 4);
   assert.equal(getIndentSize('Java'), 4);
   assert.equal(getIndentSize('C'), 4);
   assert.equal(getIndentSize('C++'), 4);
+  assert.equal(getIndentSize('PHP'), 4);
+  assert.equal(getIndentSize('Go'), 4);
+  assert.equal(getIndentSize('Rust'), 4);
   assert.equal(getIndentSize('JavaScript'), 2);
   assert.equal(getIndentSize('TypeScript'), 2);
   assert.equal(getIndentSize('HTML'), 2);

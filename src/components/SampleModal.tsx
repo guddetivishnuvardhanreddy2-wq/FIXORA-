@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import { CODE_SAMPLES, type CodeSample } from '../shared/samples.ts';
+import { LanguageIcon } from './LanguageLogos.tsx';
 
 interface SampleModalProps {
   isOpen: boolean;
@@ -107,7 +108,10 @@ export const SampleModal: React.FC<SampleModalProps> = ({
               className="flex flex-col items-start rounded-xl border border-white/10 bg-[#08080F] p-4 text-left transition-colors hover:border-violet-400/50 hover:bg-violet-500/[0.07] cursor-pointer"
             >
               <div className="flex w-full items-center justify-between gap-2 text-xs text-slate-400">
-                <span className="font-semibold text-violet-300">{sample.language}</span>
+                <span className="inline-flex items-center gap-1.5 font-semibold text-violet-300">
+                  <LanguageIcon language={sample.language} className="h-4 w-4" />
+                  {sample.language}
+                </span>
                 <span aria-hidden="true">·</span>
                 <span
                   className={

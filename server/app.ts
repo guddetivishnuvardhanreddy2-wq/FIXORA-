@@ -1,9 +1,19 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
+import { SUPPORTED_LANGUAGES } from '../src/shared/types.ts';
 import {
   validateChatRequest,
   validateCodeRequest,
+  validateCompareRequest,
   validateConceptRequest,
+  validateExecuteRequest,
+  validateTestCaseRequest,
 } from '../src/shared/validation.ts';
+import {
+  compareCodeOutput,
+  detectLanguageRuntimes,
+  executeCodeInSandbox,
+  runTestCasesInSandbox,
+} from './executor.ts';
 import {
   chatWithMentorGemini,
   debugCodeWithGemini,
@@ -11,6 +21,8 @@ import {
   explainConceptWithGemini,
   fixCodeWithGemini,
   GeminiServiceError,
+  optimizeCodeWithGemini,
+  visualizeCodeWithGemini,
 } from './gemini.ts';
 
 export function createApiApp() {
@@ -32,7 +44,18 @@ export function createApiApp() {
       ok: true,
       service: 'FIXORA API',
       geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+      supportedLanguages: SUPPORTED_LANGUAGES,
     });
+  });
+
+  app.get('/api/runtimes', async (req: Request, res: Response) => {
+    try {
+      const refresh = req.query.refresh === '1' || req.query.refresh === 'true';
+      const runtimes = await detectLanguageRuntimes(refresh);
+      res.json({ runtimes });
+    } catch (err) {
+      handleApiError(res, err);
+    }
   });
 
   app.post('/api/explain', async (req: Request, res: Response) => {
@@ -84,6 +107,108 @@ export function createApiApp() {
         validation.data.code,
         validation.data.language,
         mode
+      );
+      res.json(result);
+    } catch (err) {
+      handleApiError(res, err);
+    }
+  });
+
+  app.post('/api/optimize', async (req: Request, res: Response) => {
+    const validation = validateCodeRequest(req.body);
+    if (!validation.ok || !validation.data) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+
+    try {
+      const result = await optimizeCodeWithGemini(
+        validation.data.code,
+        validation.data.language
+      );
+      res.json(result);
+    } catch (err) {
+      handleApiError(res, err);
+    }
+  });
+
+  app.post('/api/visualize', async (req: Request, res: Response) => {
+    const validation = validateCodeRequest(req.body);
+    if (!validation.ok || !validation.data) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+
+    try {
+      const result = await visualizeCodeWithGemini(
+        validation.data.code,
+        validation.data.language
+      );
+      res.json(result);
+    } catch (err) {
+      handleApiError(res, err);
+    }
+  });
+
+  app.post('/api/execute', async (req: Request, res: Response) => {
+    const validation = validateExecuteRequest(req.body);
+    if (!validation.ok || !validation.data) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+
+    try {
+      const result = await executeCodeInSandbox(
+        validation.data.code,
+        validation.data.language,
+        validation.data.stdin
+      );
+      res.json(result);
+    } catch (err) {
+      handleApiError(res, err);
+    }
+  });
+
+  app.post('/api/compare', async (req: Request, res: Response) => {
+    const validation = validateCompareRequest(req.body);
+    if (!validation.ok || !validation.data) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+
+    try {
+      const result = await compareCodeOutput(
+        validation.data.code,
+        validation.data.language,
+        validation.data.stdin,
+        validation.data.expectedOutput,
+        {
+          trimWhitespace: validation.data.trimWhitespace,
+          caseInsensitive: validation.data.caseInsensitive,
+        }
+      );
+      res.json(result);
+    } catch (err) {
+      handleApiError(res, err);
+    }
+  });
+
+  app.post('/api/testcases', async (req: Request, res: Response) => {
+    const validation = validateTestCaseRequest(req.body);
+    if (!validation.ok || !validation.data) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+
+    try {
+      const result = await runTestCasesInSandbox(
+        validation.data.code,
+        validation.data.language,
+        validation.data.testCases,
+        {
+          trimWhitespace: validation.data.trimWhitespace,
+          caseInsensitive: validation.data.caseInsensitive,
+        }
       );
       res.json(result);
     } catch (err) {

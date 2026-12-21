@@ -1,7 +1,7 @@
-# CodeBuddy Firestore Security Specification
+# FIXORA Firestore Security Specification
 
 ## 1. Roles & Trust Boundaries
-- **Unauthenticated Guest**: Can browse the Login portal, use CodeBuddy locally in Guest Learner mode, and read admin-published `curated_samples`. Cannot read `/users`, `/admins`, or `/snippets`, and cannot write to Firestore.
+- **Unauthenticated Guest**: Can browse the Login portal, use FIXORA locally in Guest Learner mode, and read admin-published `curated_samples`. Cannot read `/users`, `/admins`, or `/snippets`, and cannot write to Firestore.
 - **Authenticated User (`role: 'user'`)**: Must have `request.auth != null && request.auth.token.email_verified == true` for writes. Can create/read/update their own `/users/{uid}` (strictly locked to `role: 'user'` unless `isAdmin()`), read/write `/users/{uid}/private/contact`, and create/read/update/delete `/snippets/{snippetId}` where `ownerId == request.auth.uid`.
 - **Administrator (`isAdmin()`)**: Either the bootstrapped admin (`guddetivishnuvardhanreddy2@gmail.com` with `email_verified == true`) or a user with a document at `/admins/{request.auth.uid}`. Can list/read `/users`, `/users/*/private/*`, `/admins`, and `/snippets`, manage `/admins/{userId}` grants/revocations, update user profile roles, delete abusive snippets, and create/update/delete `/curated_samples`.
 

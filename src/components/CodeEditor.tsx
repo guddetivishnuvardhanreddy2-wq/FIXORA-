@@ -1,13 +1,17 @@
 import React, { useLayoutEffect, useMemo, useRef } from 'react';
 import Prism from 'prismjs';
 import 'prismjs/components/prism-clike';
+import 'prismjs/components/prism-markup';
+import 'prismjs/components/prism-markup-templating';
 import 'prismjs/components/prism-c';
 import 'prismjs/components/prism-cpp';
 import 'prismjs/components/prism-css';
+import 'prismjs/components/prism-go';
 import 'prismjs/components/prism-java';
 import 'prismjs/components/prism-javascript';
-import 'prismjs/components/prism-markup';
+import 'prismjs/components/prism-php';
 import 'prismjs/components/prism-python';
+import 'prismjs/components/prism-rust';
 import 'prismjs/components/prism-typescript';
 import {
   BookOpen,
@@ -27,7 +31,9 @@ import {
   getIndentSize,
   type EditResult,
 } from '../shared/indentation.ts';
-import { SUPPORTED_LANGUAGES, type SupportedLanguage } from '../shared/types.ts';
+import { getLanguageConfig } from '../shared/languages.ts';
+import type { LanguageRuntimeInfo, SupportedLanguage } from '../shared/types.ts';
+import { LanguageSelect } from './LanguageSelect.tsx';
 
 interface CodeEditorProps {
   code: string;
@@ -35,7 +41,9 @@ interface CodeEditorProps {
   activeLine: number | null;
   errorLines: number[];
   isLoading: boolean;
-  loadingAction: 'explain' | 'debug' | 'fix' | null;
+  loadingAction: 'explain' | 'debug' | 'fix' | 'optimize' | null;
+  fontSize?: 12 | 13 | 14 | 15;
+  runtimeMap?: Partial<Record<SupportedLanguage, LanguageRuntimeInfo>>;
   onCodeChange: (nextCode: string) => void;
   onLanguageChange: (nextLanguage: SupportedLanguage) => void;
   onAnalyze: () => void;
@@ -46,17 +54,6 @@ interface CodeEditorProps {
   onClear: () => void;
 }
 
-const PRISM_LANG_MAP: Record<SupportedLanguage, string> = {
-  Python: 'python',
-  Java: 'java',
-  C: 'c',
-  'C++': 'cpp',
-  JavaScript: 'javascript',
-  TypeScript: 'typescript',
-  HTML: 'markup',
-  CSS: 'css',
-};
-
 export const CodeEditor: React.FC<CodeEditorProps> = ({
   code,
   language,
@@ -64,6 +61,8 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
   errorLines,
   isLoading,
   loadingAction,
+  fontSize = 13,
+  runtimeMap,
   onCodeChange,
   onLanguageChange,
   onAnalyze,
@@ -88,12 +87,21 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
   }, [code]);
 
   const highlightedHtml = useMemo(() => {
-    const prismKey = PRISM_LANG_MAP[language] || 'javascript';
+    const prismKey = getLanguageConfig(language).prismGrammar || 'javascript';
     const grammar = Prism.languages[prismKey] || Prism.languages.javascript;
     const safeCode = code.endsWith('\n') ? `${code} ` : code;
     if (!safeCode) return '';
     return Prism.highlight(safeCode, grammar, prismKey);
   }, [code, language]);
+
+  const editorTextSizeClass =
+    fontSize === 12
+      ? 'text-[12px]'
+      : fontSize === 14
+      ? 'text-[14px]'
+      : fontSize === 15
+      ? 'text-[15px]'
+      : 'text-[13px]';
 
   useLayoutEffect(() => {
     const pending = pendingSelectionRef.current;
@@ -183,22 +191,13 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
       {/* Studio Editor Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] bg-[#10101B] px-4 py-3">
         <div className="flex items-center gap-3">
-          <label htmlFor="language-select" className="text-xs font-medium text-slate-400">
-            Language
-          </label>
-          <select
-            id="language-select"
-            aria-label="Programming language"
+          <span className="text-xs font-medium text-slate-400">Language</span>
+          <LanguageSelect
             value={language}
-            onChange={(e) => onLanguageChange(e.target.value as SupportedLanguage)}
-            className="rounded-lg border border-white/12 bg-[#07070D] px-3 py-1.5 text-sm font-medium text-slate-100 focus:border-violet-500 focus:outline-none cursor-pointer"
-          >
-            {SUPPORTED_LANGUAGES.map((lang) => (
-              <option key={lang} value={lang} className="bg-[#0B0B13] text-slate-100">
-                {lang}
-              </option>
-            ))}
-          </select>
+            onChange={onLanguageChange}
+            runtimeMap={runtimeMap}
+            ariaLabel="Programming language"
+          />
           <span className="hidden sm:inline font-mono text-xs text-slate-500 tabular-nums">
             {lines.length} {lines.length === 1 ? 'line' : 'lines'}
           </span>
@@ -302,7 +301,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
           <pre
             ref={preRef}
             aria-hidden="true"
-            className={`code-highlight-layer ${tabClass} pointer-events-none absolute inset-0 m-0 box-border overflow-hidden whitespace-pre p-4 font-mono text-[13px] leading-6`}
+            className={`code-highlight-layer ${tabClass} pointer-events-none absolute inset-0 m-0 box-border overflow-hidden whitespace-pre p-4 font-mono ${editorTextSizeClass} leading-6`}
           >
             <code dangerouslySetInnerHTML={{ __html: highlightedHtml }} />
           </pre>
@@ -320,7 +319,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
             autoComplete="off"
             autoCorrect="off"
             placeholder={`Paste or type your ${language} code here...`}
-            className={`code-editor-input ${tabClass} relative z-10 box-border h-full w-full resize-none overflow-auto whitespace-pre bg-transparent p-4 font-mono text-[13px] leading-6 text-transparent caret-violet-400 placeholder:text-slate-600 focus:outline-none selection:bg-violet-500/35`}
+            className={`code-editor-input ${tabClass} relative z-10 box-border h-full w-full resize-none overflow-auto whitespace-pre bg-transparent p-4 font-mono ${editorTextSizeClass} leading-6 text-transparent caret-violet-400 placeholder:text-slate-600 focus:outline-none selection:bg-violet-500/35`}
           />
         </div>
       </div>

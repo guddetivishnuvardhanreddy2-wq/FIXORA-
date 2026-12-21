@@ -163,6 +163,99 @@ console.log(formatStreak({ name: "Alex", streakDays: 7 }));`,
   gap: 16px;
 }`,
   },
+  {
+    id: 'php-cart-summary',
+    title: 'Order Subtotal & Tax (PHP)',
+    language: 'PHP',
+    category: 'Valid Demo',
+    description: 'Server-side PHP array loop calculating an order total with formatted output.',
+    code: `<?php
+$prices = [14.00, 9.50, 6.50];
+$total = 0;
+
+foreach ($prices as $price) {
+    $total += $price;
+}
+
+echo "Total: $" . number_format($total, 2) . "\\n";
+?>`,
+  },
+  {
+    id: 'go-slice-sum',
+    title: 'Slice Sum & Average (Go)',
+    language: 'Go',
+    category: 'Valid Demo',
+    description: 'Idiomatic Go range loop computing the sum and float64 average of a slice.',
+    code: `package main
+
+import "fmt"
+
+func main() {
+    scores := []int{82, 91, 77}
+    sum := 0
+    for _, s := range scores {
+        sum += s
+    }
+    avg := float64(sum) / float64(len(scores))
+    fmt.Printf("Sum: %d, Avg: %.2f\\n", sum, avg)
+}`,
+  },
+  {
+    id: 'rust-vec-total',
+    title: 'Iterator Sum & Match (Rust)',
+    language: 'Rust',
+    category: 'Valid Demo',
+    description: 'Safe Rust ownership example summing a vector and printing a grade label.',
+    code: `fn main() {
+    let scores = vec![85, 92, 78];
+    let total: i32 = scores.iter().sum();
+    let label = match total {
+        250..=300 => "Distinction",
+        200..=249 => "Pass",
+        _ => "Review",
+    };
+    println!("Total: {}, Status: {}", total, label);
+}`,
+  },
+  {
+    id: 'php-missing-dollar',
+    title: 'Missing $ Variable Prefix (PHP)',
+    language: 'PHP',
+    category: 'Syntax Error',
+    description: 'Classic PHP typo where a variable name forgets its leading dollar sign.',
+    code: `<?php
+$name = "Alex";
+echo "Hello, " . name . "!\\n";
+?>`,
+  },
+  {
+    id: 'go-unused-var',
+    title: 'Unused Local Variable (Go)',
+    language: 'Go',
+    category: 'Syntax Error',
+    description: 'Go enforces strict cleanliness and rejects unused declared variables.',
+    code: `package main
+
+import "fmt"
+
+func main() {
+    greeting := "Welcome to Go"
+    extra := 42
+    fmt.Println(greeting)
+}`,
+  },
+  {
+    id: 'rust-mutability-error',
+    title: 'Immutable Binding Update (Rust)',
+    language: 'Rust',
+    category: 'Syntax Error',
+    description: 'Variables in Rust are immutable by default unless marked with mut.',
+    code: `fn main() {
+    let count = 1;
+    count = count + 1;
+    println!("Count: {}", count);
+}`,
+  },
 ];
 
 export const CONCEPT_TOPICS = [

@@ -5,15 +5,26 @@ import {
   type CodeIssue,
   type ConceptTutorResult,
   type DebugAnalysisResult,
+  type ExecutionEventType,
+  type ExecutionStep,
+  type ExecutionTraceResult,
   type FixCodeResult,
   type FixMode,
   type IssueSeverity,
+  type OptimizationSuggestion,
+  type OptimizeCodeResult,
   type SupportedLanguage,
+  type TestCaseInput,
 } from './types.ts';
+
+import { enrichExecutionSteps } from './execution.ts';
 
 export const MAX_CODE_LENGTH = 25000;
 export const MAX_TOPIC_LENGTH = 200;
 export const MAX_QUESTION_LENGTH = 2000;
+export const MAX_STDIN_LENGTH = 8192;
+export const MAX_EXPECTED_OUTPUT_LENGTH = 16384;
+export const MAX_TEST_CASES = 8;
 
 export interface ValidationResult<T> {
   ok: boolean;
@@ -249,13 +260,21 @@ function asStringArray(value: unknown): string[] {
 }
 
 function normalizeSeverity(value: unknown, typeValue?: unknown): IssueSeverity {
-  if (value === 'Error' || value === 'Warning' || value === 'Unverified') {
+  if (
+    value === 'Error' ||
+    value === 'Warning' ||
+    value === 'Performance' ||
+    value === 'Unverified'
+  ) {
     return value;
   }
   const combined = `${typeof value === 'string' ? value : ''} ${
     typeof typeValue === 'string' ? typeValue : ''
   }`.toLowerCase();
 
+  if (combined.includes('performance') || combined.includes('complexity') || combined.includes('inefficien')) {
+    return 'Performance';
+  }
   if (
     combined.includes('error') ||
     combined.includes('syntax') ||
@@ -343,33 +362,137 @@ export function normalizeAnalysisResult(
 
 export function normalizeDebugResult(
   raw: Record<string, unknown>,
-  fallbackLanguage: string
+  fallbackLanguage: string,
+  originalCode = ''
 ): DebugAnalysisResult {
   const issues = normalizeIssues(raw.issues);
+  const hasErrors = issues.some((issue) => issue.severity === 'Error');
   const isValidSyntax =
-    typeof raw.is_valid_syntax === 'boolean'
-      ? raw.is_valid_syntax
-      : issues.every((issue) => issue.severity !== 'Error');
+    typeof raw.is_valid_syntax === 'boolean' ? raw.is_valid_syntax : !hasErrors;
+  const overallStatus: DebugAnalysisResult['overall_status'] =
+    issues.length === 0 ? 'clean' : hasErrors ? 'errors' : 'warnings';
+  const rawCorrected = asString(raw.corrected_code, '').trimEnd();
+  const correctedCode =
+    issues.length === 0
+      ? originalCode || rawCorrected
+      : rawCorrected.length > 0
+      ? asString(raw.corrected_code, originalCode)
+      : originalCode;
 
   return {
     language: asString(raw.language, fallbackLanguage),
     is_valid_syntax: isValidSyntax,
+    overall_status:
+      raw.overall_status === 'clean' ||
+      raw.overall_status === 'warnings' ||
+      raw.overall_status === 'errors'
+        ? raw.overall_status
+        : overallStatus,
     summary: asString(
       raw.summary,
       issues.length === 0
-        ? 'No syntax or obvious logic errors spotted in this snippet.'
+        ? 'No syntax, logic, runtime, or performance errors found. Your code looks clean!'
         : `Found ${issues.length} item${issues.length === 1 ? '' : 's'} worth reviewing.`
     ),
     issues,
+    original_code: originalCode,
+    corrected_code: correctedCode,
     execution_caveat: asString(
       raw.execution_caveat,
-      'Note: FIXORA performs static reasoning on your code rather than executing it in a live compiler or runtime.'
+      'Note: FIXORA performs deep static AI analysis across your full code context without executing arbitrary code in a live compiler.'
     ),
     beginner_summary: asString(
       raw.beginner_summary,
       issues.length === 0
         ? 'Clean code! No alarms going off here.'
         : 'Every bug is just a clue waiting to be solved.'
+    ),
+  };
+}
+
+const VALID_EVENTS = new Set<ExecutionEventType>([
+  'line',
+  'call',
+  'return',
+  'condition',
+  'loop',
+  'output',
+  'error',
+  'finish',
+]);
+
+function normalizeExecutionEvent(value: unknown): ExecutionEventType {
+  if (typeof value === 'string' && VALID_EVENTS.has(value as ExecutionEventType)) {
+    return value as ExecutionEventType;
+  }
+  return 'line';
+}
+
+export function normalizeExecutionTraceResult(
+  raw: Record<string, unknown>,
+  fallbackLanguage: string,
+  sourceCode: string
+): ExecutionTraceResult {
+  const maxLine = Math.max(1, sourceCode.split('\n').length);
+  const rawSteps: ExecutionStep[] = Array.isArray(raw.steps)
+    ? raw.steps
+        .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+        .slice(0, 40)
+        .map((item, idx) => {
+          const lineNum = asPositiveIntOrNull(item.line_number) ?? 1;
+          const clampedLine = Math.min(maxLine, Math.max(1, lineNum));
+          const vars = Array.isArray(item.variables)
+            ? item.variables
+                .filter(
+                  (v): v is Record<string, unknown> => Boolean(v && typeof v === 'object')
+                )
+                .map((v) => ({
+                  name: asString(v.name, 'var'),
+                  value: asString(v.value, ''),
+                  type: asString(v.type, 'value'),
+                }))
+                .filter((v) => v.name.trim().length > 0)
+            : [];
+
+          const callStack = Array.isArray(item.call_stack)
+            ? item.call_stack.filter(
+                (frame): frame is string => typeof frame === 'string' && frame.trim().length > 0
+              )
+            : ['<main>'];
+
+          return {
+            step_number: idx + 1,
+            line_number: clampedLine,
+            event: normalizeExecutionEvent(item.event),
+            explanation: asString(item.explanation, 'Executes this line of the program.'),
+            variables: vars,
+            output_delta: asString(item.output_delta, ''),
+            cumulative_output: asString(item.cumulative_output, ''),
+            call_stack: callStack.length > 0 ? callStack : ['<main>'],
+          };
+        })
+    : [];
+
+  const enrichedSteps = enrichExecutionSteps(rawSteps);
+  const lastStepOutput =
+    enrichedSteps.length > 0
+      ? enrichedSteps[enrichedSteps.length - 1].cumulative_output
+      : '';
+
+  return {
+    language: asString(raw.language, fallbackLanguage),
+    title: asString(raw.title, `${fallbackLanguage} Step-by-Step Trace`),
+    summary: asString(
+      raw.summary,
+      'Step through each line to watch variables update and output build up.'
+    ),
+    completed: typeof raw.completed === 'boolean' ? raw.completed : true,
+    total_steps: enrichedSteps.length,
+    steps: enrichedSteps,
+    final_output: asString(raw.final_output, lastStepOutput),
+    execution_note: asString(
+      raw.execution_note,
+      'Simulated step-by-step static trace powered by Gemini AI — review edge cases with a local compiler/runtime for exact hardware behavior.'
     ),
   };
 }
@@ -459,3 +582,168 @@ export function normalizeChatResult(raw: Record<string, unknown>): ChatApiResult
     related_lines: relatedLines,
   };
 }
+
+function normalizeOptimizationCategory(
+  value: unknown
+): OptimizationSuggestion['category'] {
+  if (
+    value === 'Performance' ||
+    value === 'Memory' ||
+    value === 'Readability' ||
+    value === 'Best Practice'
+  ) {
+    return value;
+  }
+  return 'Performance';
+}
+
+export function normalizeOptimizeResult(
+  raw: Record<string, unknown>,
+  fallbackLanguage: string,
+  originalCode: string
+): OptimizeCodeResult {
+  const optimizations: OptimizationSuggestion[] = Array.isArray(raw.optimizations)
+    ? raw.optimizations
+        .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+        .map((item) => ({
+          title: asString(item.title, 'Code Optimization'),
+          category: normalizeOptimizationCategory(item.category),
+          line_range: asString(item.line_range, 'General'),
+          impact: asString(item.impact, 'Improves efficiency or clarity.'),
+          explanation: asString(item.explanation, 'Refines this section without altering output.'),
+        }))
+    : [];
+
+  return {
+    language: asString(raw.language, fallbackLanguage),
+    original_code: originalCode,
+    optimized_code: asString(raw.optimized_code, originalCode),
+    summary: asString(
+      raw.summary,
+      'Reviewed your code for efficiency, memory use, and readability improvements.'
+    ),
+    time_complexity_before: asString(raw.time_complexity_before, 'Depends on input'),
+    time_complexity_after: asString(raw.time_complexity_after, 'Depends on input'),
+    space_complexity_before: asString(raw.space_complexity_before, 'Depends on input'),
+    space_complexity_after: asString(raw.space_complexity_after, 'Depends on input'),
+    optimizations,
+    behavior_preserved_note: asString(
+      raw.behavior_preserved_note,
+      'Preserves the original program behavior while streamlining implementation.'
+    ),
+  };
+}
+
+export function validateExecuteRequest(body: unknown): ValidationResult<{
+  code: string;
+  language: SupportedLanguage;
+  stdin: string;
+}> {
+  const base = validateCodeRequest(body);
+  if (!base.ok || !base.data) {
+    return { ok: false, error: base.error };
+  }
+  const record = body as Record<string, unknown>;
+  const rawStdin = typeof record.stdin === 'string' ? record.stdin : '';
+  if (rawStdin.length > MAX_STDIN_LENGTH) {
+    return {
+      ok: false,
+      error: `Standard input is too large. Please keep it under ${MAX_STDIN_LENGTH.toLocaleString()} characters.`,
+    };
+  }
+  return {
+    ok: true,
+    data: {
+      code: base.data.code,
+      language: base.data.language,
+      stdin: rawStdin,
+    },
+  };
+}
+
+export function validateCompareRequest(body: unknown): ValidationResult<{
+  code: string;
+  language: SupportedLanguage;
+  stdin: string;
+  expectedOutput: string;
+  trimWhitespace: boolean;
+  caseInsensitive: boolean;
+}> {
+  const base = validateExecuteRequest(body);
+  if (!base.ok || !base.data) {
+    return { ok: false, error: base.error };
+  }
+  const record = body as Record<string, unknown>;
+  if (record.expectedOutput !== undefined && typeof record.expectedOutput !== 'string') {
+    return { ok: false, error: 'Expected output must be a string.' };
+  }
+  const rawExpected = typeof record.expectedOutput === 'string' ? record.expectedOutput : '';
+  if (rawExpected.length > MAX_EXPECTED_OUTPUT_LENGTH) {
+    return {
+      ok: false,
+      error: `Expected output must be under ${MAX_EXPECTED_OUTPUT_LENGTH.toLocaleString()} characters.`,
+    };
+  }
+  return {
+    ok: true,
+    data: {
+      ...base.data,
+      expectedOutput: rawExpected,
+      trimWhitespace: record.trimWhitespace !== false,
+      caseInsensitive: Boolean(record.caseInsensitive),
+    },
+  };
+}
+
+export function validateTestCaseRequest(body: unknown): ValidationResult<{
+  code: string;
+  language: SupportedLanguage;
+  testCases: TestCaseInput[];
+  trimWhitespace: boolean;
+  caseInsensitive: boolean;
+}> {
+  const base = validateCodeRequest(body);
+  if (!base.ok || !base.data) {
+    return { ok: false, error: base.error };
+  }
+  const record = body as Record<string, unknown>;
+  const rawCases = Array.isArray(record.testCases) ? record.testCases : [];
+  if (rawCases.length === 0) {
+    return { ok: false, error: 'Please add at least one test case to run.' };
+  }
+  if (rawCases.length > MAX_TEST_CASES) {
+    return { ok: false, error: `Please run up to ${MAX_TEST_CASES} test cases at a time.` };
+  }
+
+  const testCases: TestCaseInput[] = [];
+  for (let i = 0; i < rawCases.length; i++) {
+    const item = rawCases[i];
+    if (!item || typeof item !== 'object') {
+      return { ok: false, error: `Test case #${i + 1} is invalid.` };
+    }
+    const obj = item as Record<string, unknown>;
+    const stdin = typeof obj.stdin === 'string' ? obj.stdin : '';
+    const expectedOutput = typeof obj.expectedOutput === 'string' ? obj.expectedOutput : '';
+    if (stdin.length > MAX_STDIN_LENGTH || expectedOutput.length > MAX_EXPECTED_OUTPUT_LENGTH) {
+      return { ok: false, error: `Test case #${i + 1} input or expected output exceeds size limits.` };
+    }
+    testCases.push({
+      id: typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim().slice(0, 64) : `case-${i + 1}`,
+      name: typeof obj.name === 'string' && obj.name.trim() ? obj.name.trim().slice(0, 80) : `Test Case ${i + 1}`,
+      stdin,
+      expectedOutput,
+    });
+  }
+
+  return {
+    ok: true,
+    data: {
+      code: base.data.code,
+      language: base.data.language,
+      testCases,
+      trimWhitespace: record.trimWhitespace !== false,
+      caseInsensitive: Boolean(record.caseInsensitive),
+    },
+  };
+}
+

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Menu, X } from 'lucide-react';
+import { Menu, PanelLeft, X } from 'lucide-react';
 import type { AuthSessionUser } from '../shared/auth.ts';
 
 export type ActiveNavSection = 'home' | 'features' | 'how-it-works' | 'about' | 'admin';
@@ -11,6 +11,7 @@ interface HeaderProps {
   onOpenSignIn: () => void;
   onGetStarted: () => void;
   onSignOut: () => void;
+  onOpenTaskbar?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -20,6 +21,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenSignIn,
   onGetStarted,
   onSignOut,
+  onOpenTaskbar,
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -39,15 +41,27 @@ export const Header: React.FC<HeaderProps> = ({
   return (
     <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#06060A]/95">
       <div className="mx-auto flex max-w-[1360px] items-center justify-between gap-6 px-4 py-3.5 sm:px-6">
-        {/* Left: FIXORA Logo & Wordmark */}
-        <a
-          href="#home"
-          onClick={(e) => {
-            e.preventDefault();
-            handleNavClick('home');
-          }}
-          className="flex items-center gap-2.5 whitespace-nowrap shrink-0 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400"
-        >
+        {/* Left: Taskbar Toggle + FIXORA Logo & Wordmark */}
+        <div className="flex items-center gap-2 shrink-0">
+          {onOpenTaskbar && (
+            <button
+              type="button"
+              onClick={onOpenTaskbar}
+              aria-label="Open quick taskbar"
+              title="Open quick taskbar"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-white/[0.03] text-slate-300 transition-colors hover:border-violet-400/40 hover:bg-white/[0.08] hover:text-white cursor-pointer"
+            >
+              <PanelLeft className="h-4 w-4" aria-hidden="true" />
+            </button>
+          )}
+          <a
+            href="#home"
+            onClick={(e) => {
+              e.preventDefault();
+              handleNavClick('home');
+            }}
+            className="flex items-center gap-2.5 whitespace-nowrap shrink-0 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400"
+          >
           <svg
             width="28"
             height="28"
@@ -87,10 +101,11 @@ export const Header: React.FC<HeaderProps> = ({
               strokeLinecap="round"
             />
           </svg>
-          <span className="font-display text-base font-bold tracking-[0.04em] text-white">
-            FIXORA
-          </span>
-        </a>
+            <span className="font-display text-base font-bold tracking-[0.04em] text-white">
+              FIXORA
+            </span>
+          </a>
+        </div>
 
         {/* Center: Minimal Navigation Links */}
         <nav

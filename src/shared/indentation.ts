@@ -1,3 +1,4 @@
+import { getLanguageConfig } from './languages.ts';
 import type { SupportedLanguage } from './types.ts';
 
 export interface EditResult {
@@ -6,15 +7,6 @@ export interface EditResult {
   selectionEnd: number;
 }
 
-const FOUR_SPACE_LANGUAGES = new Set<SupportedLanguage>(['Python', 'Java', 'C', 'C++']);
-const BRACE_LANGUAGES = new Set<SupportedLanguage>([
-  'Java',
-  'C',
-  'C++',
-  'JavaScript',
-  'TypeScript',
-  'CSS',
-]);
 const HTML_VOID_TAGS = new Set([
   'area',
   'base',
@@ -32,8 +24,12 @@ const HTML_VOID_TAGS = new Set([
   'wbr',
 ]);
 
+function isBraceLanguage(language: SupportedLanguage): boolean {
+  return getLanguageConfig(language).braceBased;
+}
+
 export function getIndentSize(language: SupportedLanguage): number {
-  return FOUR_SPACE_LANGUAGES.has(language) ? 4 : 2;
+  return getLanguageConfig(language).indentSize;
 }
 
 export function getIndentUnit(language: SupportedLanguage): string {
@@ -73,7 +69,7 @@ function shouldIncreaseIndentAfterLine(
     return withoutComment.endsWith(':');
   }
 
-  if (BRACE_LANGUAGES.has(language)) {
+  if (isBraceLanguage(language)) {
     const trimmed = beforeCursorOnLine.trimEnd();
     return trimmed.endsWith('{') || trimmed.endsWith('(') || trimmed.endsWith('[');
   }
@@ -186,7 +182,7 @@ export function computeEnterIndent(
   const nextNonSpace = afterCursor.trimStart();
 
   const shouldSplitBrace =
-    BRACE_LANGUAGES.has(language) &&
+    isBraceLanguage(language) &&
     shouldIndent &&
     ((beforeCursorOnLine.trimEnd().endsWith('{') && nextNonSpace.startsWith('}')) ||
       (beforeCursorOnLine.trimEnd().endsWith('[') && nextNonSpace.startsWith(']')) ||
@@ -238,7 +234,7 @@ export function computeClosingBraceOutdent(
   language: SupportedLanguage,
   key: string
 ): EditResult | null {
-  if (!BRACE_LANGUAGES.has(language) || key !== '}') {
+  if (!isBraceLanguage(language) || key !== '}') {
     return null;
   }
 

@@ -4,7 +4,9 @@ import {
   normalizeChatResult,
   normalizeConceptResult,
   normalizeDebugResult,
+  normalizeExecutionTraceResult,
   normalizeFixResult,
+  normalizeOptimizeResult,
   parseJsonSafe,
 } from '../src/shared/validation.ts';
 import type {
@@ -12,8 +14,10 @@ import type {
   CodeAnalysisResult,
   ConceptTutorResult,
   DebugAnalysisResult,
+  ExecutionTraceResult,
   FixCodeResult,
   FixMode,
+  OptimizeCodeResult,
   SupportedLanguage,
 } from '../src/shared/types.ts';
 import {
@@ -22,10 +26,13 @@ import {
   buildDebugPrompt,
   buildExplainPrompt,
   buildFixPrompt,
-  CODEBUDDY_PERSONA,
+  buildOptimizePrompt,
+  buildVisualizePrompt,
+  FIXORA_PERSONA,
 } from './prompts.ts';
 
 const GEMINI_MODEL = 'gemini-3.5-flash-lite';
+const GEMINI_REASONING_MODEL = 'gemini-helium';
 
 let cachedClient: GoogleGenAI | null = null;
 
@@ -42,7 +49,7 @@ function getAiClient(): GoogleGenAI {
       apiKey,
       httpOptions: {
         headers: { 'User-Agent': 'aistudio-build' },
-        timeout: 30000,
+        timeout: 45000,
       },
     });
   }
@@ -134,18 +141,83 @@ const DEBUG_SCHEMA = {
   properties: {
     language: { type: 'string' },
     is_valid_syntax: { type: 'boolean' },
+    overall_status: { type: 'string' },
     summary: { type: 'string' },
     issues: { type: 'array', items: ISSUE_SCHEMA },
+    corrected_code: { type: 'string' },
     execution_caveat: { type: 'string' },
     beginner_summary: { type: 'string' },
   },
   required: [
     'language',
     'is_valid_syntax',
+    'overall_status',
     'summary',
     'issues',
+    'corrected_code',
     'execution_caveat',
     'beginner_summary',
+  ],
+};
+
+const VISUALIZE_SCHEMA = {
+  type: 'object',
+  properties: {
+    language: { type: 'string' },
+    title: { type: 'string' },
+    summary: { type: 'string' },
+    completed: { type: 'boolean' },
+    steps: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          step_number: { type: 'integer' },
+          line_number: { type: 'integer' },
+          event: { type: 'string' },
+          explanation: { type: 'string' },
+          variables: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                name: { type: 'string' },
+                value: { type: 'string' },
+                type: { type: 'string' },
+              },
+              required: ['name', 'value', 'type'],
+            },
+          },
+          output_delta: { type: 'string' },
+          cumulative_output: { type: 'string' },
+          call_stack: {
+            type: 'array',
+            items: { type: 'string' },
+          },
+        },
+        required: [
+          'step_number',
+          'line_number',
+          'event',
+          'explanation',
+          'variables',
+          'output_delta',
+          'cumulative_output',
+          'call_stack',
+        ],
+      },
+    },
+    final_output: { type: 'string' },
+    execution_note: { type: 'string' },
+  },
+  required: [
+    'language',
+    'title',
+    'summary',
+    'completed',
+    'steps',
+    'final_output',
+    'execution_note',
   ],
 };
 
@@ -177,6 +249,45 @@ const FIX_SCHEMA = {
     'modifications',
     'summary',
     'logic_preserved_note',
+  ],
+};
+
+const OPTIMIZE_SCHEMA = {
+  type: 'object',
+  properties: {
+    language: { type: 'string' },
+    optimized_code: { type: 'string' },
+    summary: { type: 'string' },
+    time_complexity_before: { type: 'string' },
+    time_complexity_after: { type: 'string' },
+    space_complexity_before: { type: 'string' },
+    space_complexity_after: { type: 'string' },
+    optimizations: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          title: { type: 'string' },
+          category: { type: 'string' },
+          line_range: { type: 'string' },
+          impact: { type: 'string' },
+          explanation: { type: 'string' },
+        },
+        required: ['title', 'category', 'line_range', 'impact', 'explanation'],
+      },
+    },
+    behavior_preserved_note: { type: 'string' },
+  },
+  required: [
+    'language',
+    'optimized_code',
+    'summary',
+    'time_complexity_before',
+    'time_complexity_after',
+    'space_complexity_before',
+    'space_complexity_after',
+    'optimizations',
+    'behavior_preserved_note',
   ],
 };
 
@@ -252,7 +363,7 @@ function mapUpstreamError(err: unknown): GeminiServiceError {
   }
   if (lower.includes('resource_exhausted') || lower.includes('429') || lower.includes('rate limit')) {
     return new GeminiServiceError(
-      'CodeBuddy is getting lots of questions right now (rate limit reached). Please wait a few seconds and try again.',
+      'FIXORA is getting lots of questions right now (rate limit reached). Please wait a few seconds and try again.',
       429
     );
   }
@@ -263,29 +374,40 @@ function mapUpstreamError(err: unknown): GeminiServiceError {
     );
   }
   return new GeminiServiceError(
-    `CodeBuddy ran into a temporary AI service issue: ${message}`,
+    `FIXORA ran into a temporary AI service issue: ${message}`,
     502
   );
+}
+
+interface GeminiCallOptions {
+  model?: string;
+  thinkingLevel?: 'minimal' | 'low' | 'medium' | 'high';
+  systemInstruction?: string;
 }
 
 async function callGeminiJson(
   prompt: string,
   schema: Record<string, unknown>,
-  systemInstruction = CODEBUDDY_PERSONA
+  options: GeminiCallOptions = {}
 ): Promise<Record<string, unknown>> {
   const ai = getAiClient();
   const maxAttempts = 2;
+  const model = options.model ?? GEMINI_MODEL;
+  const systemInstruction = options.systemInstruction ?? FIXORA_PERSONA;
   let lastError: unknown = null;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
       const interaction = await ai.interactions.create({
-        model: GEMINI_MODEL,
+        model,
         input:
           attempt === 1
             ? prompt
             : `${prompt}\n\nIMPORTANT: Return ONLY a single valid JSON object conforming to the schema, with no extra markdown or commentary.`,
         system_instruction: systemInstruction,
+        ...(options.thinkingLevel
+          ? { generation_config: { thinking_level: options.thinkingLevel } }
+          : {}),
         response_format: {
           type: 'text',
           mime_type: 'application/json',
@@ -328,8 +450,22 @@ export async function debugCodeWithGemini(
   code: string,
   language: SupportedLanguage
 ): Promise<DebugAnalysisResult> {
-  const raw = await callGeminiJson(buildDebugPrompt(code, language), DEBUG_SCHEMA);
-  return normalizeDebugResult(raw, language);
+  const raw = await callGeminiJson(buildDebugPrompt(code, language), DEBUG_SCHEMA, {
+    model: GEMINI_REASONING_MODEL,
+    thinkingLevel: 'medium',
+  });
+  return normalizeDebugResult(raw, language, code);
+}
+
+export async function visualizeCodeWithGemini(
+  code: string,
+  language: SupportedLanguage
+): Promise<ExecutionTraceResult> {
+  const raw = await callGeminiJson(buildVisualizePrompt(code, language), VISUALIZE_SCHEMA, {
+    model: GEMINI_REASONING_MODEL,
+    thinkingLevel: 'low',
+  });
+  return normalizeExecutionTraceResult(raw, language, code);
 }
 
 export async function fixCodeWithGemini(
@@ -339,6 +475,17 @@ export async function fixCodeWithGemini(
 ): Promise<FixCodeResult> {
   const raw = await callGeminiJson(buildFixPrompt(code, language, mode), FIX_SCHEMA);
   return normalizeFixResult(raw, language, code, mode);
+}
+
+export async function optimizeCodeWithGemini(
+  code: string,
+  language: SupportedLanguage
+): Promise<OptimizeCodeResult> {
+  const raw = await callGeminiJson(buildOptimizePrompt(code, language), OPTIMIZE_SCHEMA, {
+    model: GEMINI_REASONING_MODEL,
+    thinkingLevel: 'low',
+  });
+  return normalizeOptimizeResult(raw, language, code);
 }
 
 export async function explainConceptWithGemini(
